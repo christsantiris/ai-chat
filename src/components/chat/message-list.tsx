@@ -4,40 +4,11 @@ import { FlatList, StyleSheet, Text, View } from "react-native";
 import { MessageListItem } from "@/components/chat/message-list-item";
 import type { Message } from "@/types/chat";
 
-export const DUMMY_MESSAGES: Message[] = [
-  {
-    id: "dummy-1",
-    role: "user",
-    content: "Hey! What can you help me build today?",
-    createdAt: "2026-12-09T12:00:00.000Z",
-  },
-  {
-    id: "dummy-2",
-    role: "assistant",
-    content:
-      "I can help you brainstorm ideas, write and debug code, summarize notes, or draft messages. Ask me anything to get started!",
-    createdAt: "2026-12-09T12:00:02.000Z",
-  },
-  {
-    id: "dummy-3",
-    role: "user",
-    content: "Give me 3 quick tips for writing clean React Native components.",
-    createdAt: "2026-12-09T12:01:00.000Z",
-  },
-  {
-    id: "dummy-4",
-    role: "assistant",
-    content:
-      "1. Keep screens thin and move reusable UI into focused components.\n2. Use typed props and keep local state close to where it's needed.\n3. Test keyboard handling and layout on both iOS and Web early.",
-    createdAt: "2026-12-09T12:01:03.000Z",
-  },
-];
-
 export interface MessageListProps {
-  messages?: Message[];
+  messages: Message[];
 }
 
-export function MessageList({ messages = DUMMY_MESSAGES }: MessageListProps) {
+export function MessageList({ messages }: MessageListProps) {
   const listRef = useRef<FlatList<Message>>(null);
 
   useEffect(() => {

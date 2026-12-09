@@ -35,7 +35,8 @@
       ],
       "expo-secure-store",
       "@clerk/expo",
-      "@clerk/expo-native-components"
+      "@clerk/expo-native-components",
+      "expo-sqlite"
     ],
     "experiments": {
       "typedRoutes": true,

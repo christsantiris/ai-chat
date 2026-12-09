@@ -1,26 +1,43 @@
-import { useState } from "react";
+import { router, useLocalSearchParams, useNavigation } from "expo-router";
+import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { MessageInput } from "@/components/chat/message-input";
-import { DUMMY_MESSAGES, MessageList } from "@/components/chat/message-list";
-import type { Message } from "@/types/chat";
+import { MessageList } from "@/components/chat/message-list";
+import { useChatStore } from "@/store/chat-store";
 
 export default function ChatScreen() {
-  const [messages, setMessages] = useState<Message[]>(DUMMY_MESSAGES);
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const navigation = useNavigation();
+
+  const chat = useChatStore((state) =>
+    id && id !== "new" ? state.chats.find((c) => c.id === id) : undefined
+  );
+  const createChat = useChatStore((state) => state.createChat);
+  const addMessage = useChatStore((state) => state.addMessage);
+
+  useEffect(() => {
+    navigation.setOptions({
+      title: chat?.name ?? "New Chat",
+    });
+  }, [navigation, chat?.name]);
 
   const handleSend = (content: string) => {
-    const newMessage: Message = {
-      id: `local-${Date.now()}`,
-      role: "user",
-      content,
-      createdAt: new Date().toISOString(),
-    };
-    setMessages((prev) => [...prev, newMessage]);
+    if (!chat) {
+      const { chat: newChat } = createChat(content);
+      router.replace({
+        pathname: "/chat/[id]",
+        params: { id: newChat.id },
+      });
+      return;
+    }
+
+    addMessage(chat.id, "user", content);
   };
 
   return (
     <View style={styles.container}>
-      <MessageList messages={messages} />
+      <MessageList messages={chat?.messages ?? []} />
       <MessageInput onSend={handleSend} />
     </View>
   );
