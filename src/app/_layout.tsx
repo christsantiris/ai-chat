@@ -3,6 +3,7 @@ import { tokenCache } from "@clerk/expo/token-cache";
 import { Stack } from "expo-router";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 
@@ -40,9 +41,11 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <GestureHandlerRootView style={styles.root}>
-      <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
-        <RootNavigator />
-      </ClerkProvider>
+      <KeyboardProvider>
+        <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
+          <RootNavigator />
+        </ClerkProvider>
+      </KeyboardProvider>
     </GestureHandlerRootView>
   );
 }
