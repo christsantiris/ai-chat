@@ -40,7 +40,7 @@ export function ChatDrawerContent(props: DrawerContentComponentProps) {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Text style={styles.brand}>ChatAI</Text>
+        <Text style={styles.brand}>Maya AI</Text>
         <View style={styles.profileButton}>
           <ClerkUserButton />
         </View>

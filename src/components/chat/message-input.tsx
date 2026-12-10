@@ -54,7 +54,7 @@ export function MessageInput({ onSend, disabled = false }: MessageInputProps) {
             value={text}
             onChangeText={setText}
             onKeyPress={handleKeyPress}
-            placeholder="Message ChatAI..."
+            placeholder="Message Maya AI..."
             placeholderTextColor="#9ca3af"
             multiline
             maxLength={4000}

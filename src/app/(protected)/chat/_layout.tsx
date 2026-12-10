@@ -25,7 +25,7 @@ export default function ChatDrawerLayout() {
       <Drawer.Screen
         name="[id]"
         options={{
-          title: "ChatAI",
+          title: "Maya AI",
         }}
       />
     </Drawer>
