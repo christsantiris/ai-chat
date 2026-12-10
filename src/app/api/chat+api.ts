@@ -1,8 +1,4 @@
-import type {
-  ChatApiRequest,
-  ChatApiResponse,
-  ChatCompletionMessage,
-} from "@/types/chat";
+import type { ChatApiRequest, ChatCompletionMessage } from "@/types/chat";
 
 const OPENAI_CHAT_COMPLETIONS_URL =
   "https://api.openai.com/v1/chat/completions";
@@ -18,9 +14,9 @@ const SYSTEM_MESSAGE = {
     "You are Maya AI, a helpful and concise AI assistant. Format responses clearly using Markdown when appropriate.",
 };
 
-interface OpenAICompatibleResponse {
+interface OpenAICompatibleStreamChunk {
   choices?: Array<{
-    message?: {
+    delta?: {
       role?: string;
       content?: string | null;
     };
@@ -31,12 +27,12 @@ interface OpenAICompatibleErrorResponse {
   error?: {
     message?: string;
     type?: string;
-    code?: string;
+    code?: string | number;
   };
 }
 
-type ProviderResult =
-  | { ok: true; content: string }
+type ProviderStreamResult =
+  | { ok: true; body: ReadableStream<Uint8Array> }
   | {
       ok: false;
       status: number;
@@ -56,7 +52,7 @@ function isValidMessage(value: unknown): value is ChatCompletionMessage {
 }
 
 function isCreditsOrQuotaError(
-  failure: Extract<ProviderResult, { ok: false }>
+  failure: Extract<ProviderStreamResult, { ok: false }>
 ): boolean {
   return (
     failure.status === 402 ||
@@ -79,13 +75,13 @@ function toClientStatus(upstreamStatus: number): number {
   return 502;
 }
 
-async function requestChatCompletion(params: {
+async function requestChatCompletionStream(params: {
   provider: "OpenAI" | "Gemini";
   url: string;
   apiKey: string;
   model: string;
   messages: ChatCompletionMessage[];
-}): Promise<ProviderResult> {
+}): Promise<ProviderStreamResult> {
   const { provider, url, apiKey, model, messages } = params;
 
   const response = await fetch(url, {
@@ -96,6 +92,7 @@ async function requestChatCompletion(params: {
     },
     body: JSON.stringify({
       model,
+      stream: true,
       messages: [SYSTEM_MESSAGE, ...messages],
     }),
   });
@@ -122,18 +119,87 @@ async function requestChatCompletion(params: {
     };
   }
 
-  const data = (await response.json()) as OpenAICompatibleResponse;
-  const content = data.choices?.[0]?.message?.content?.trim();
-
-  if (!content) {
+  if (!response.body) {
     return {
       ok: false,
       status: 502,
-      message: `${provider} returned an empty response.`,
+      message: `${provider} did not return a readable stream.`,
     };
   }
 
-  return { ok: true, content };
+  return { ok: true, body: response.body };
+}
+
+function createTextStreamFromSSE(
+  upstreamBody: ReadableStream<Uint8Array>
+): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder("utf-8");
+
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const reader = upstreamBody.getReader();
+      let buffer = "";
+
+      const processLine = (rawLine: string) => {
+        const line = rawLine.trim();
+        if (!line || !line.startsWith("data:")) return;
+
+        const data = line.slice(5).trim();
+        if (!data || data === "[DONE]") return;
+
+        try {
+          const parsed = JSON.parse(data) as OpenAICompatibleStreamChunk;
+          const delta = parsed.choices?.[0]?.delta?.content;
+          if (typeof delta === "string" && delta.length > 0) {
+            controller.enqueue(encoder.encode(delta));
+          }
+        } catch {
+          // Ignore non-JSON or partial SSE frames
+        }
+      };
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop() ?? "";
+
+          for (const line of lines) {
+            processLine(line);
+          }
+        }
+
+        const trailing = decoder.decode();
+        if (trailing) {
+          buffer += trailing;
+        }
+        if (buffer.trim()) {
+          processLine(buffer);
+        }
+
+        controller.close();
+      } catch (error) {
+        console.error("[/api/chat] Stream read error:", error);
+        controller.error(error);
+      } finally {
+        reader.releaseLock();
+      }
+    },
+  });
+}
+
+function streamResponse(upstreamBody: ReadableStream<Uint8Array>): Response {
+  return new Response(createTextStreamFromSSE(upstreamBody), {
+    status: 200,
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+    },
+  });
 }
 
 export async function POST(request: Request) {
@@ -182,7 +248,7 @@ export async function POST(request: Request) {
 
   try {
     if (openAiKey) {
-      const openAiResult = await requestChatCompletion({
+      const openAiResult = await requestChatCompletionStream({
         provider: "OpenAI",
         url: OPENAI_CHAT_COMPLETIONS_URL,
         apiKey: openAiKey,
@@ -191,13 +257,7 @@ export async function POST(request: Request) {
       });
 
       if (openAiResult.ok) {
-        const payload: ChatApiResponse = {
-          message: {
-            role: "assistant",
-            content: openAiResult.content,
-          },
-        };
-        return Response.json(payload, { status: 200 });
+        return streamResponse(openAiResult.body);
       }
 
       if (isCreditsOrQuotaError(openAiResult)) {
@@ -221,7 +281,7 @@ export async function POST(request: Request) {
           `[/api/chat] Falling back to Gemini (${geminiModel})...`
         );
 
-        const geminiResult = await requestChatCompletion({
+        const geminiResult = await requestChatCompletionStream({
           provider: "Gemini",
           url: GEMINI_CHAT_COMPLETIONS_URL,
           apiKey: geminiKey,
@@ -230,13 +290,7 @@ export async function POST(request: Request) {
         });
 
         if (geminiResult.ok) {
-          const payload: ChatApiResponse = {
-            message: {
-              role: "assistant",
-              content: geminiResult.content,
-            },
-          };
-          return Response.json(payload, { status: 200 });
+          return streamResponse(geminiResult.body);
         }
 
         console.error(
@@ -266,7 +320,7 @@ export async function POST(request: Request) {
       `[/api/chat] OPENAI_API_KEY not set — using Gemini (${geminiModel}).`
     );
 
-    const geminiResult = await requestChatCompletion({
+    const geminiResult = await requestChatCompletionStream({
       provider: "Gemini",
       url: GEMINI_CHAT_COMPLETIONS_URL,
       apiKey: geminiKey!,
@@ -286,14 +340,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const payload: ChatApiResponse = {
-      message: {
-        role: "assistant",
-        content: geminiResult.content,
-      },
-    };
-
-    return Response.json(payload, { status: 200 });
+    return streamResponse(geminiResult.body);
   } catch (error) {
     console.error("Chat API route error:", error);
     return Response.json(

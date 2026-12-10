@@ -1,15 +1,13 @@
+import { fetch } from "expo/fetch";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { MessageInput } from "@/components/chat/message-input";
 import { MessageList } from "@/components/chat/message-list";
+import { apiUrl } from "@/lib/api";
 import { useChatStore } from "@/store/chat-store";
-import type {
-  ChatApiRequest,
-  ChatApiResponse,
-  ChatCompletionMessage,
-} from "@/types/chat";
+import type { ChatApiRequest, ChatCompletionMessage } from "@/types/chat";
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -21,10 +19,12 @@ export default function ChatScreen() {
   const createChat = useChatStore((state) => state.createChat);
   const addMessage = useChatStore((state) => state.addMessage);
 
-  const [pendingChatId, setPendingChatId] = useState<string | null>(null);
+  const [streamingChatId, setStreamingChatId] = useState<string | null>(null);
+  const [waitingChatId, setWaitingChatId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const isLoading = Boolean(chat && pendingChatId === chat.id);
+  const isStreaming = Boolean(chat && streamingChatId === chat.id);
+  const isWaitingForFirstChunk = Boolean(chat && waitingChatId === chat.id);
 
   useEffect(() => {
     navigation.setOptions({
@@ -37,7 +37,7 @@ export default function ChatScreen() {
   }, [id]);
 
   const handleSend = async (content: string) => {
-    if (isLoading) return;
+    if (isStreaming) return;
 
     setErrorMessage(null);
 
@@ -64,11 +64,12 @@ export default function ChatScreen() {
       }));
     }
 
-    setPendingChatId(targetChatId);
+    setStreamingChatId(targetChatId);
+    setWaitingChatId(targetChatId);
 
     try {
       const payload: ChatApiRequest = { messages: requestMessages };
-      const response = await fetch("/api/chat", {
+      const response = await fetch(apiUrl("/api/chat"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -85,14 +86,57 @@ export default function ChatScreen() {
         );
       }
 
-      const data = (await response.json()) as ChatApiResponse;
-      if (!data?.message?.content) {
-        throw new Error("API returned an empty assistant message.");
+      let assistantMessageId: string | null = null;
+
+      const appendChunk = (chunkText: string) => {
+        if (!chunkText) return;
+
+        if (!assistantMessageId) {
+          const assistantMessage = useChatStore
+            .getState()
+            .addMessage(targetChatId, "assistant", chunkText);
+          assistantMessageId = assistantMessage.id;
+          setWaitingChatId((current) =>
+            current === targetChatId ? null : current
+          );
+          return;
+        }
+
+        useChatStore
+          .getState()
+          .appendMessageContent(targetChatId, assistantMessageId, chunkText);
+      };
+
+      if (response.body) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              appendChunk(decoder.decode(value, { stream: true }));
+            }
+          }
+
+          const trailing = decoder.decode();
+          if (trailing) {
+            appendChunk(trailing);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      } else {
+        const fullText = await response.text();
+        if (fullText) {
+          appendChunk(fullText);
+        }
       }
 
-      useChatStore
-        .getState()
-        .addMessage(targetChatId, "assistant", data.message.content);
+      if (!assistantMessageId) {
+        throw new Error("API returned an empty assistant message.");
+      }
     } catch (error) {
       const message =
         error instanceof Error
@@ -100,7 +144,10 @@ export default function ChatScreen() {
           : "Something went wrong while contacting /api/chat.";
       setErrorMessage(message);
     } finally {
-      setPendingChatId((current) =>
+      setStreamingChatId((current) =>
+        current === targetChatId ? null : current
+      );
+      setWaitingChatId((current) =>
         current === targetChatId ? null : current
       );
     }
@@ -108,7 +155,10 @@ export default function ChatScreen() {
 
   return (
     <View style={styles.container}>
-      <MessageList messages={chat?.messages ?? []} isLoading={isLoading} />
+      <MessageList
+        messages={chat?.messages ?? []}
+        isLoading={isWaitingForFirstChunk}
+      />
       {errorMessage ? (
         <View style={styles.errorBanner}>
           <Text style={styles.errorText}>{errorMessage}</Text>
@@ -122,7 +172,7 @@ export default function ChatScreen() {
           </Pressable>
         </View>
       ) : null}
-      <MessageInput onSend={handleSend} disabled={isLoading} />
+      <MessageInput onSend={handleSend} disabled={isStreaming} />
     </View>
   );
 }
