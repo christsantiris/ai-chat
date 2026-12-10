@@ -1,3 +1,4 @@
+import { useAuth } from "@clerk/expo";
 import { fetch } from "expo/fetch";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { useEffect, useState } from "react";
@@ -12,6 +13,7 @@ import type { ChatApiRequest, ChatCompletionMessage } from "@/types/chat";
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const navigation = useNavigation();
+  const { getToken } = useAuth();
 
   const chat = useChatStore((state) =>
     id && id !== "new" ? state.chats.find((c) => c.id === id) : undefined
@@ -68,11 +70,17 @@ export default function ChatScreen() {
     setWaitingChatId(targetChatId);
 
     try {
+      const token = await getToken();
+      if (!token) {
+        throw new Error("You must be signed in to send a message.");
+      }
+
       const payload: ChatApiRequest = { messages: requestMessages };
       const response = await fetch(apiUrl("/api/chat"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(payload),
       });

@@ -1,3 +1,4 @@
+import { verifyRequestAuth } from "@/lib/server-auth";
 import type { ChatApiRequest, ChatCompletionMessage } from "@/types/chat";
 
 const OPENAI_CHAT_COMPLETIONS_URL =
@@ -206,6 +207,11 @@ function streamResponse(upstreamBody: ReadableStream<Uint8Array>): Response {
 }
 
 export async function POST(request: Request) {
+  const authResult = await verifyRequestAuth(request);
+  if (authResult instanceof Response) {
+    return authResult;
+  }
+
   const openAiKey = process.env.OPENAI_API_KEY?.trim();
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
 
