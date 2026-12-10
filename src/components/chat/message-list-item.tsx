@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 
+import { MarkdownContent } from "@/components/chat/markdown-content";
 import type { Message } from "@/types/chat";
 
 export interface MessageListItemProps {
@@ -21,7 +22,7 @@ export function MessageListItem({ message }: MessageListItemProps) {
 
   return (
     <View style={styles.assistantRow}>
-      <Text style={styles.assistantText}>{message.content}</Text>
+      <MarkdownContent content={message.content} />
     </View>
   );
 }
@@ -49,10 +50,5 @@ const styles = StyleSheet.create({
     width: "100%",
     marginVertical: 8,
     paddingVertical: 2,
-  },
-  assistantText: {
-    fontSize: 16,
-    lineHeight: 24,
-    color: "#111827",
   },
 });
