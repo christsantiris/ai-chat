@@ -13,9 +13,16 @@ import type { Message } from "@/types/chat";
 export interface MessageListProps {
   messages: Message[];
   isLoading?: boolean;
+  streamingMessageId?: string | null;
+  onRegenerate?: () => void;
 }
 
-export function MessageList({ messages, isLoading = false }: MessageListProps) {
+export function MessageList({
+  messages,
+  isLoading = false,
+  streamingMessageId = null,
+  onRegenerate,
+}: MessageListProps) {
   const listRef = useRef<FlatList<Message>>(null);
   const lastMessageContent = messages[messages.length - 1]?.content;
 
@@ -44,7 +51,21 @@ export function MessageList({ messages, isLoading = false }: MessageListProps) {
       ref={listRef}
       data={messages}
       keyExtractor={(item) => item.id}
-      renderItem={({ item }) => <MessageListItem message={item} />}
+      renderItem={({ item, index }) => (
+        <MessageListItem
+          message={item}
+          isStreaming={
+            streamingMessageId !== null && item.id === streamingMessageId
+          }
+          isLastAssistant={
+            item.role === "assistant" &&
+            index === messages.length - 1 &&
+            !isLoading &&
+            streamingMessageId === null
+          }
+          onRegenerate={onRegenerate}
+        />
+      )}
       ListFooterComponent={
         isLoading ? (
           <View style={styles.loadingRow}>

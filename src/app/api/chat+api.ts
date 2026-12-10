@@ -85,8 +85,9 @@ async function requestChatCompletionStream(params: {
   apiKey: string;
   model: string;
   messages: ChatCompletionMessage[];
+  signal?: AbortSignal;
 }): Promise<ProviderStreamResult> {
-  const { provider, url, apiKey, model, messages } = params;
+  const { provider, url, apiKey, model, messages, signal } = params;
 
   const response = await fetch(url, {
     method: "POST",
@@ -99,6 +100,7 @@ async function requestChatCompletionStream(params: {
       stream: true,
       messages: [SYSTEM_MESSAGE, ...messages],
     }),
+    signal,
   });
 
   if (!response.ok) {
@@ -139,13 +141,16 @@ function createTextStreamFromSSE(
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const decoder = new TextDecoder("utf-8");
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  let cancelled = false;
 
   return new ReadableStream<Uint8Array>({
     async start(controller) {
-      const reader = upstreamBody.getReader();
+      reader = upstreamBody.getReader();
       let buffer = "";
 
       const processLine = (rawLine: string) => {
+        if (cancelled) return;
         const line = rawLine.trim();
         if (!line || !line.startsWith("data:")) return;
 
@@ -155,7 +160,7 @@ function createTextStreamFromSSE(
         try {
           const parsed = JSON.parse(data) as OpenAICompatibleStreamChunk;
           const delta = parsed.choices?.[0]?.delta?.content;
-          if (typeof delta === "string" && delta.length > 0) {
+          if (typeof delta === "string" && delta.length > 0 && !cancelled) {
             controller.enqueue(encoder.encode(delta));
           }
         } catch {
@@ -164,9 +169,9 @@ function createTextStreamFromSSE(
       };
 
       try {
-        while (true) {
+        while (!cancelled) {
           const { done, value } = await reader.read();
-          if (done) break;
+          if (done || cancelled) break;
 
           buffer += decoder.decode(value, { stream: true });
           const lines = buffer.split(/\r?\n/);
@@ -177,21 +182,34 @@ function createTextStreamFromSSE(
           }
         }
 
-        const trailing = decoder.decode();
-        if (trailing) {
-          buffer += trailing;
-        }
-        if (buffer.trim()) {
-          processLine(buffer);
-        }
+        if (!cancelled) {
+          const trailing = decoder.decode();
+          if (trailing) {
+            buffer += trailing;
+          }
+          if (buffer.trim()) {
+            processLine(buffer);
+          }
 
-        controller.close();
+          controller.close();
+        }
       } catch (error) {
+        if (
+          cancelled ||
+          (error instanceof Error && error.name === "AbortError")
+        ) {
+          return;
+        }
         console.error("[/api/chat] Stream read error:", error);
         controller.error(error);
       } finally {
-        reader.releaseLock();
+        reader?.releaseLock();
+        reader = null;
       }
+    },
+    async cancel() {
+      cancelled = true;
+      await reader?.cancel().catch(() => {});
     },
   });
 }
@@ -263,6 +281,7 @@ export async function POST(request: Request) {
         apiKey: openAiKey,
         model: openAiModel,
         messages: body.messages,
+        signal: request.signal,
       });
 
       if (openAiResult.ok) {
@@ -296,6 +315,7 @@ export async function POST(request: Request) {
           apiKey: geminiKey,
           model: geminiModel,
           messages: body.messages,
+          signal: request.signal,
         });
 
         if (geminiResult.ok) {
@@ -335,6 +355,7 @@ export async function POST(request: Request) {
       apiKey: geminiKey!,
       model: geminiModel,
       messages: body.messages,
+      signal: request.signal,
     });
 
     if (!geminiResult.ok) {
@@ -351,6 +372,9 @@ export async function POST(request: Request) {
 
     return streamResponse(geminiResult.body);
   } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      return new Response(null, { status: 499 });
+    }
     console.error("Chat API route error:", error);
     return Response.json(
       { error: "Failed to contact AI provider." },

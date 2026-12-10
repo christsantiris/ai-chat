@@ -13,15 +13,22 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export interface MessageInputProps {
   onSend?: (message: string) => void;
+  onStop?: () => void;
+  isStreaming?: boolean;
   disabled?: boolean;
 }
 
-export function MessageInput({ onSend, disabled = false }: MessageInputProps) {
+export function MessageInput({
+  onSend,
+  onStop,
+  isStreaming = false,
+  disabled = false,
+}: MessageInputProps) {
   const [text, setText] = useState("");
   const insets = useSafeAreaInsets();
 
   const trimmed = text.trim();
-  const canSend = trimmed.length > 0 && !disabled;
+  const canSend = trimmed.length > 0 && !disabled && !isStreaming;
 
   const handleSend = () => {
     if (!canSend) return;
@@ -62,23 +69,37 @@ export function MessageInput({ onSend, disabled = false }: MessageInputProps) {
             style={styles.input}
             returnKeyType="default"
           />
-          <Pressable
-            onPress={handleSend}
-            disabled={!canSend}
-            accessibilityRole="button"
-            accessibilityLabel="Send message"
-            style={({ pressed }) => [
-              styles.sendButton,
-              !canSend && styles.sendButtonDisabled,
-              pressed && canSend && styles.sendButtonPressed,
-            ]}
-          >
-            <Ionicons
-              name="arrow-up"
-              size={18}
-              color={canSend ? "#ffffff" : "#9ca3af"}
-            />
-          </Pressable>
+          {isStreaming ? (
+            <Pressable
+              onPress={onStop}
+              accessibilityRole="button"
+              accessibilityLabel="Stop generating"
+              style={({ pressed }) => [
+                styles.sendButton,
+                pressed && styles.sendButtonPressed,
+              ]}
+            >
+              <Ionicons name="stop" size={14} color="#ffffff" />
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={handleSend}
+              disabled={!canSend}
+              accessibilityRole="button"
+              accessibilityLabel="Send message"
+              style={({ pressed }) => [
+                styles.sendButton,
+                !canSend && styles.sendButtonDisabled,
+                pressed && canSend && styles.sendButtonPressed,
+              ]}
+            >
+              <Ionicons
+                name="arrow-up"
+                size={18}
+                color={canSend ? "#ffffff" : "#9ca3af"}
+              />
+            </Pressable>
+          )}
         </View>
       </View>
     </KeyboardStickyView>

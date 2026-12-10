@@ -25,6 +25,7 @@ interface ChatStoreState {
     messageId: string,
     delta: string
   ) => void;
+  removeMessage: (chatId: string, messageId: string) => void;
   deleteChat: (chatId: string) => void;
 }
 
@@ -100,6 +101,19 @@ export const useChatStore = create<ChatStoreState>()(
                       ? { ...msg, content: msg.content + delta }
                       : msg
                   ),
+                }
+              : chat
+          ),
+        }));
+      },
+
+      removeMessage: (chatId, messageId) => {
+        set((state) => ({
+          chats: state.chats.map((chat) =>
+            chat.id === chatId
+              ? {
+                  ...chat,
+                  messages: chat.messages.filter((msg) => msg.id !== messageId),
                 }
               : chat
           ),
