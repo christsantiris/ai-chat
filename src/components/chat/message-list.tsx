@@ -1,15 +1,23 @@
 import { useEffect, useRef } from "react";
-import { FlatList, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  FlatList,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
 import { MessageListItem } from "@/components/chat/message-list-item";
 import type { Message } from "@/types/chat";
 
 export interface MessageListProps {
   messages: Message[];
+  isLoading?: boolean;
 }
 
-export function MessageList({ messages }: MessageListProps) {
+export function MessageList({ messages, isLoading = false }: MessageListProps) {
   const listRef = useRef<FlatList<Message>>(null);
+  const lastMessageContent = messages[messages.length - 1]?.content;
 
   useEffect(() => {
     if (messages.length > 0) {
@@ -18,7 +26,7 @@ export function MessageList({ messages }: MessageListProps) {
       }, 50);
       return () => clearTimeout(timeout);
     }
-  }, [messages.length, messages[messages.length - 1]?.content]);
+  }, [messages.length, lastMessageContent, isLoading]);
 
   if (messages.length === 0) {
     return (
@@ -37,6 +45,14 @@ export function MessageList({ messages }: MessageListProps) {
       data={messages}
       keyExtractor={(item) => item.id}
       renderItem={({ item }) => <MessageListItem message={item} />}
+      ListFooterComponent={
+        isLoading ? (
+          <View style={styles.loadingRow}>
+            <ActivityIndicator size="small" color="#6b7280" />
+            <Text style={styles.loadingText}>Thinking...</Text>
+          </View>
+        ) : undefined
+      }
       style={styles.list}
       contentContainerStyle={styles.contentContainer}
       keyboardDismissMode="interactive"
@@ -58,6 +74,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 20,
+  },
+  loadingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 10,
+  },
+  loadingText: {
+    fontSize: 15,
+    color: "#6b7280",
   },
   emptyContainer: {
     flex: 1,
