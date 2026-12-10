@@ -15,7 +15,7 @@ const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const SYSTEM_MESSAGE = {
   role: "system" as const,
   content:
-    "You are ChatAI, a helpful and concise AI assistant. Format responses clearly using Markdown when appropriate.",
+    "You are Maya AI, a helpful and concise AI assistant. Format responses clearly using Markdown when appropriate.",
 };
 
 interface OpenAICompatibleResponse {
